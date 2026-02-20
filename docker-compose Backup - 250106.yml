@@ -1,0 +1,17 @@
+version: '3'
+
+services:
+  server:
+    build:
+      context: ./Container1  # Path to the server's Dockerfile
+    container_name: memcached_server
+    ports:
+      - "20022:22"  # Expose SSH server port
+      - "11211:11211"  # Expose memcached port
+
+  client:
+    build:
+      context: ./Container2  # Path to the client's Dockerfile
+    container_name: memcached_client
+    ports:
+      - "10022:22"  # Expose SSH client port

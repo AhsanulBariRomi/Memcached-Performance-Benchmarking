@@ -1,0 +1,96 @@
+FROM ubuntu:16.04
+
+# Container 2
+
+MAINTAINER Md Ahsanul Bari <md_ahsanul.bari@mailbox.tu-dresden.de>
+
+# Update package list and upgrade installed packages
+RUN apt-get update
+RUN apt-get upgrade -y
+
+# Install necessary dependencies and configure SSH
+RUN apt install -y openssh-server
+RUN apt -y install python
+RUN apt-get install build-essential openssh-server libevent-dev sudo -y
+RUN apt-get install memcached libmemcached-tools -y
+
+# Install basic utilities first to avoid conflicts
+RUN apt-get install -y python openssh-server openssh-client wget sudo vim libcurl4-openssl-dev libxml2-dev
+
+# Install necessary build tools (including gcc and make)
+RUN apt-get install -y build-essential gcc make
+
+# Install git and autoconf (required for autoreconf)
+RUN apt-get install -y git autoconf
+
+# Install pip for Python 3
+#RUN apt-get install -y python3-pip
+
+# Install dude Python package
+#RUN pip3 install dude
+
+# Install unzip and Dude package
+RUN apt -y install unzip
+RUN wget https://bitbucket.org/db7/dude/get/fea6e9012597.zip
+RUN mkdir dude && unzip fea6e9012597.zip -d dude/
+RUN cd dude/db7-dude-fea6e9012597/ && python3 setup.py install
+
+# Clone the twemperf repository
+RUN git clone https://github.com/twitter/twemperf.git
+
+# Navigate to the twemperf directory and prepare for compilation
+WORKDIR /twemperf
+RUN autoreconf -fvi
+
+# Configure the build environment for mcperf
+RUN ./configure
+
+# Compile mcperf
+RUN make
+
+# Install mcperf
+RUN sudo make install
+
+# Install R base separately (to avoid issues with R installation)
+RUN apt-get install -y r-base
+
+# Debugging step: Check if R is installed and print version
+RUN which R || echo "R not installed"
+RUN R --version || echo "R command failed"
+
+# Install R lattice library for plotting
+RUN R -e "install.packages('lattice', repos='http://cran.rstudio.com/')"
+###
+
+# Create a non-root user `ubuntu` with UID 1000
+RUN useradd -rm -d /home/ubuntu --shell /bin/bash --groups sudo -u 1000 ubuntu
+RUN echo 'root:bari' | chpasswd
+RUN echo 'ubuntu:bari' | chpasswd
+
+# Copy SSH keys and configure SSH
+COPY id_rsa /home/ubuntu/.ssh/
+COPY id_rsa.pub /home/ubuntu/.ssh/
+COPY gitlab_id_rsa.pub /home/ubuntu/.ssh/
+RUN cd /home/ubuntu/.ssh/ && cat id_rsa.pub >> authorized_keys && cat gitlab_id_rsa.pub >> authorized_keys
+
+# Copy required project files
+COPY Benchmark.py /home/ubuntu
+COPY Dudefile /home/ubuntu
+COPY graphs.R /home/ubuntu
+COPY run.sh /home/ubuntu
+
+# Ensure correct permissions for the run.sh script
+RUN chmod 777 /home/ubuntu/run.sh
+
+# Work directory for user ubuntu
+WORKDIR /home/ubuntu/
+RUN sed -i -e 's/\r$//' run.sh
+
+# Expose SSH (10022) and memcached (11211) ports
+EXPOSE 10022 11211
+
+# Start SSH service
+RUN service ssh start
+
+# Command to start the SSH server
+CMD ["/usr/sbin/sshd", "-D"]

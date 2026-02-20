@@ -1,0 +1,51 @@
+FROM ubuntu:16.04
+
+# Container 2
+
+MAINTAINER Md Ahsanul Bari <md_ahsanul.bari@mailbox.tu-dresden.de>
+
+# Update package list and upgrade installed packages
+RUN apt-get update
+RUN apt-get upgrade -y
+
+# Install necessary dependencies and manually download mcperf
+RUN apt-get update && apt-get install -y \
+    python \
+    openssh-server \
+    wget \
+    r-base \
+    sudo \
+    vim \
+    dude \
+    libcurl4-openssl-dev \
+    libxml2-dev && \
+    wget https://github.com/twitter/twemperf/releases/download/v0.1.1/mcperf-0.1.1-1.amd64.deb && \
+    dpkg -i mcperf-0.1.1-1.amd64.deb || apt-get install -f -y
+
+# Debugging step: Check if R is installed and print version
+RUN apt-get install -y r-base
+RUN which R || echo "R not installed"
+RUN R --version || echo "R command failed"
+
+# Set the PATH for R
+ENV PATH="/usr/local/lib/R/bin:$PATH"
+
+# Install R lattice library for plotting
+RUN R -e "install.packages('lattice', repos='http://cran.rstudio.com/')"
+
+# Create a non-root user `ubuntu` with UID 1000
+RUN useradd -ms /bin/bash -u 1000 ubuntu && echo "ubuntu:ubuntu" | chpasswd && adduser ubuntu sudo
+
+# Configure SSH server and add public SSH key for CI access
+RUN mkdir /var/run/sshd && mkdir /home/ubuntu/.ssh
+COPY gitlab_id_rsa.pub /home/ubuntu/.ssh/authorized_keys
+RUN chown -R ubuntu:ubuntu /home/ubuntu/.ssh && chmod 600 /home/ubuntu/.ssh/authorized_keys
+
+# Expose SSH port
+EXPOSE 10022
+
+# Switch to non-root user
+USER ubuntu
+
+# Command to start the SSH server
+CMD ["/usr/sbin/sshd", "-D"]

@@ -1,0 +1,53 @@
+FROM ubuntu:16.04
+
+# Container 1
+
+MAINTAINER Md Ahsanul Bari <md_ahsanul.bari@mailbox.tu-dresden.de>
+
+# Update package list and upgrade installed packages
+RUN apt-get update
+RUN apt-get upgrade -y
+
+# Install necessary dependencies and configure ssh
+RUN apt-get install -y \
+    build-essential \
+    libevent-dev \
+    openssh-server \
+    wget \
+    vim \
+    sudo
+
+# Set SSH to listen on port 20022
+RUN sed -i 's/^#Port 22/Port 20022/' /etc/ssh/sshd_config
+
+# Disable SSH strict host key checking (for CI/CD)
+RUN echo "StrictHostKeyChecking no" >> /etc/ssh/ssh_config
+
+# Create a non-root user `ubuntu` with UID 1000
+RUN useradd -ms /bin/bash -u 1000 ubuntu && echo "ubuntu:ubuntu" | chpasswd && adduser ubuntu sudo
+
+# Install memcached v1.4.33 from source
+WORKDIR /home/ubuntu
+RUN wget http://www.memcached.org/files/memcached-1.4.33.tar.gz && \
+    tar -xvzf memcached-1.4.33.tar.gz && \
+    cd memcached-1.4.33 && ./configure && make && make install
+
+# Configure SSH server and add public SSH key for CI access
+RUN mkdir /var/run/sshd && mkdir /home/ubuntu/.ssh
+COPY gitlab_id_rsa.pub /home/ubuntu/.ssh/authorized_keys
+
+# Ensure the known_hosts file exists and add localhost to it for SSH connection
+RUN touch /home/ubuntu/.ssh/known_hosts && \
+    ssh-keyscan -H localhost >> /home/ubuntu/.ssh/known_hosts
+
+# Ensure correct permissions for ssh keys
+RUN chown -R ubuntu:ubuntu /home/ubuntu/.ssh && chmod 600 /home/ubuntu/.ssh/authorized_keys
+
+# Expose ports for SSH (20022) and memcached (11211)
+EXPOSE 20022 11211
+
+# Switch to non-root user `ubuntu`
+USER ubuntu
+
+# Command to start the SSH server
+CMD ["/usr/sbin/sshd", "-D"]

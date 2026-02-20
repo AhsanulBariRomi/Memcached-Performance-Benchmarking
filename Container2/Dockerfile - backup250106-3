@@ -1,0 +1,90 @@
+FROM ubuntu:16.04
+
+# Container 2
+
+MAINTAINER Md Ahsanul Bari <md_ahsanul.bari@mailbox.tu-dresden.de>
+
+# Update package list and upgrade installed packages
+RUN apt-get update
+RUN apt-get upgrade -y
+
+# Install basic utilities first to avoid conflicts
+RUN apt-get install -y python openssh-server openssh-client wget sudo vim libcurl4-openssl-dev libxml2-dev
+
+# Install necessary build tools (including gcc and make)
+RUN apt-get install -y build-essential gcc make
+
+# Install git and autoconf (required for autoreconf)
+RUN apt-get install -y git autoconf
+
+# Install pip for Python 3
+RUN apt-get install -y python3-pip
+
+# Install dude Python package
+RUN pip3 install dude
+
+# Clone the twemperf repository
+RUN git clone https://github.com/twitter/twemperf.git
+
+# Navigate to the twemperf directory and prepare for compilation
+WORKDIR /twemperf
+RUN autoreconf -fvi
+
+# Configure the build environment for mcperf
+RUN ./configure
+
+# Compile mcperf
+RUN make
+
+# Install mcperf
+RUN sudo make install
+
+# Install R base separately (to avoid issues with R installation)
+RUN apt-get install -y r-base
+
+# Debugging step: Check if R is installed and print version
+RUN which R || echo "R not installed"
+RUN R --version || echo "R command failed"
+
+# Install R lattice library for plotting
+RUN R -e "install.packages('lattice', repos='http://cran.rstudio.com/')"
+
+# Create a non-root user `ubuntu` with UID 1000
+RUN useradd -ms /bin/bash -u 1000 ubuntu && echo "ubuntu:ubuntu" | chpasswd && adduser ubuntu sudo
+
+# Ensure the known_hosts file exists and add localhost to it for SSH connection
+RUN mkdir -p /var/run/sshd && \
+    mkdir -p /home/ubuntu/.ssh && \
+    touch /home/ubuntu/.ssh/known_hosts && \
+    ssh-keyscan -H localhost >> /home/ubuntu/.ssh/known_hosts
+
+# Copy Benchmark.py into the container
+COPY Benchmark.py /home/ubuntu/Benchmark.py
+
+# Run the Benchmark.py script to generate run-experiment.sh
+RUN python /home/ubuntu/Benchmark.py
+
+# List the contents of /home/ubuntu to verify if run-experiment.sh exists
+RUN ls -l /home/ubuntu
+
+# Make sure the run-experiment.sh file is executable
+#RUN chmod +x /home/ubuntu/run-experiment.sh
+
+# Debugging step: Check if Benchmark.py is present
+RUN ls -l /home/ubuntu/Benchmark.py
+
+# Copy the run.sh file into the container
+COPY run.sh /home/ubuntu/run.sh
+
+# Configure SSH server and add public SSH key for CI access
+COPY gitlab_id_rsa.pub /home/ubuntu/.ssh/authorized_keys
+RUN chown -R ubuntu:ubuntu /home/ubuntu/.ssh && chmod 600 /home/ubuntu/.ssh/authorized_keys
+
+# Expose SSH port
+EXPOSE 10022
+
+# Switch to non-root user
+USER ubuntu
+
+# Command to start the SSH server
+CMD ["/usr/sbin/sshd", "-D"]

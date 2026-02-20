@@ -1,0 +1,25 @@
+version: '3'
+
+services:
+  server:
+    build:
+      context: ./Container1
+    container_name: memcached_server
+    ports:
+      - "20022:20022"  # Expose SSH server port (changed from 20022:22 to 20022:20022)
+      - "11211:11211"  # Expose memcached port
+    networks:
+      - sshNet
+
+  client:
+    build:
+      context: ./Container2
+    container_name: memcached_client
+    ports:
+      - "10022:10022"  # Expose SSH client port (changed from 10022:22 to 10022:10022)
+    networks:
+      - sshNet
+
+networks:
+  sshNet:
+    driver: bridge
